@@ -163,6 +163,70 @@ def _ring(pts) -> list[list[float]]:
     return [[_r(a), _r(b)] for a, b in pts]
 
 
+SKIM_MM = 2.2               # to'g'ri tomondan shuncha ichkaridagi parallel qirra — tomonning o'zi (kromka qalinligi o'lchamga qo'shilgan)
+
+
+def _tail_loop(pts: list, kinds: list[str]) -> Optional[tuple[list, list[str]]]:
+    """Kirish yoyi va chiqish «dumi» bilan yozilgan yopiq kontur (to'liq oval stol, 2026-11-30): yo'l o'zining boshlang'ich
+    nuqtalaridan birini qayta bosib o'tadi — o'sha halqa. Yo'q bo'lsa None."""
+    n = len(pts)
+    if n < 6 or math.dist(pts[0], pts[-1]) < 0.05:
+        return None
+    total = _plen(pts)
+    done = 0.0
+    for i in range(n - 4):
+        if i and (done := done + math.dist(pts[i - 1], pts[i])) > 0.3 * total:
+            return None                                    # kirish qismi uzun emas
+        for k in range(n - 2, max(i + 2, n - 4), -1):      # oxirgi kesmalar: dum boshi
+            if _dist_seg(pts[i], pts[k], pts[k + 1]) < 0.3:
+                ring = list(pts[i:k + 1])
+                if math.dist(ring[-1], pts[i]) >= 0.05:
+                    return ring + [pts[i]], list(kinds[i:k]) + [kinds[k]]
+                if len(ring) > 4:
+                    return ring[:-1] + [pts[i]], list(kinds[i:k])
+    return None
+
+
+def _snap_skims(pts: list, kinds: list[str], edges: dict, W: float, H: float) -> list:
+    """Bazis panelida kromka qalinligi o'lchamga qo'shilgan bo'lsa (ClipPanel = yo'q) kontur kromkali tomonlardan 1–2 mm ichkarida
+    yuradi: shu to'g'ri qismlar tomonning o'ziga yopishtiriladi — aks holda tomon «kesilgan» sanalib, chekda to'g'ri kromka
+    yo'qolar, o'rniga soxta figurali qirra chiqardi."""
+    q = [list(p) for p in pts]
+    for k, kd in enumerate(kinds):
+        a, b = pts[k], pts[k + 1]
+        if kd != "L" or math.dist(a, b) < 20:
+            continue
+        for s, ax, v in (("top", 1, 0.0), ("bottom", 1, H), ("left", 0, 0.0), ("right", 0, W)):
+            if s in edges and abs(a[ax] - v) <= SKIM_MM and abs(b[ax] - v) <= SKIM_MM:
+                q[k][ax] = q[k + 1][ax] = v
+    if math.dist(pts[0], pts[-1]) < 0.05 and q[0] != q[-1]:      # yopiq kontur yopiqligicha qolsin
+        ends = [z for z, o in ((q[0], pts[0]), (q[-1], pts[-1])) if tuple(z) != tuple(o)]
+        if ends:
+            q[0] = q[-1] = ends[0]
+    return [tuple(p) for p in q]
+
+
+def _covered(poly, removed: list) -> float:
+    """Yangi bo'lakning allaqachon olib tashlangan ulushi (0…1). Bazisda bir kesik ikki yo'l bilan berilishi mumkin (qiya propil +
+    kontur, 1240 «planka», 2026-11-30): shtrix `evenodd` — ustma-ust halqa shtrixni o'chirib yuborardi, kromka ikki marta sanalardi."""
+    if not removed:
+        return 0.0
+    from . import xnc as X
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    x0, y0, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+    n = hit = 0
+    for i in range(16):
+        for j in range(16):
+            q = (x0 + w * (i + 0.5) / 16, y0 + h * (j + 0.5) / 16)
+            if X._in_poly(q, poly):
+                n += 1
+                hit += sum(X._in_poly(q, [tuple(p) for p in r]) for r in removed) % 2
+    return hit / n if n else 0.0
+
+
+DUP_COVER = 0.95            # bo'lakning shuncha qismi allaqachon kesilgan bo'lsa — takror kesik
+
+
 def _auto_edge(cov: dict[str, float], W: float, H: float, edges: dict) -> tuple[Optional[str], str]:
     """(tomon | None, qoida) — yangi qirra qaysi tomon kromkasini oladi."""
     full = {"top": W, "bottom": W, "left": H, "right": H}
@@ -258,6 +322,14 @@ def compute(project: Project, part: Part) -> Optional[dict]:
             if len(pts) == 2:                     # bitta to'g'ri kesma (qiya burchak) — `_cutoff_polygon` dagi kabi o'rta nuqta
                 pts = [pts[0], ((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2), pts[1]]
                 kinds = ["L", "L"]
+            # faqat yo'l boshi / oxiri detal ICHIDA qolsa (ochiq kesim sifatida hisoblab bo'lmaydi)
+            loop = _tail_loop(pts, kinds) if X._inside_rect(pts[0], W, H) or X._inside_rect(pts[-1], W, H) else None
+            if loop:
+                pts, kinds = loop
+            snap = _snap_skims(pts, kinds, edges, W, H)
+            segs = c["segs"] if snap == [tuple(p) for p in pts] and not loop else                 [dict(type="line", x=x, y=y) for x, y in snap[1:]]
+            start = c["start"] if segs is c["segs"] else snap[0]
+            pts = snap
             closed = math.dist(pts[0], pts[-1]) < 0.05
             inside = [X._inside_rect(p, W, H) for p in pts]
             if closed and all(inside) or closed and all(_side_of(p, W, H) is not None or ins for p, ins in zip(pts, inside)):
@@ -276,13 +348,24 @@ def compute(project: Project, part: Part) -> Optional[dict]:
                     removed.append(_ring(ring))
                     cuts.append(_cut(list(ring) + [ring[0]], None, "inner", edges, kinds))
                 continue
-            poly = X._cutoff_polygon(c["start"], c["segs"], W, H, c["C"])
+            split = X._split_cutoffs(pts, W, H, c["C"])
+            if split:                             # bitta yo'l bir necha bo'lak kesadi (har biri — alohida shtrix va qirra)
+                for run, idx, poly in split:
+                    if _covered(poly, removed) >= DUP_COVER:
+                        continue
+                    removed.append(_ring(poly))
+                    side, rule = _auto_edge(_side_cover(poly, W, H), W, H, edges)
+                    cuts.append(_cut(run, side, rule, edges, [kinds[k] for k in idx]))
+                continue
+            poly = X._cutoff_polygon(start, segs, W, H, c["C"])
             if not poly or not any(inside):
                 continue
             if c["C"] in (1, 2) and X._poly_area(poly) > KEEP_MIN * W * H:
                 # korreksiya tomoni zagotovkaning katta qismini «kesadi» — Bazis yo'nalishni teskari yozgan (egri planka,
                 # 1050 Kubo «01_008 planka», 2026-11-24): 114 loyihadagi 597 kesimdan faqat shu; detal — katta bo'lak
-                poly = X._cutoff_polygon(c["start"], c["segs"], W, H, 0) or poly
+                poly = X._cutoff_polygon(start, segs, W, H, 0) or poly
+            if _covered(poly, removed) >= DUP_COVER:
+                continue
             removed.append(_ring(poly))
             i = inside.index(True)
             j = len(inside) - 1 - inside[::-1].index(True)
@@ -545,11 +628,16 @@ def _bazis_edges_xnc(segs: list, el_ops: list[Operation], ref_ops: dict[str, Ope
         sign = str(s.get("sign") or "").strip()
         ref = str(s.get("el") or "").strip()
         op = ref_ops.get(ref) if ref else None
-        if op is None and mat:
-            op = by_name.get(mat.lower())
+        if mat:
+            # boshqa dasturdan o'tgan faylda EL raqamlari o'zgaradi (Bazis #1 → #11) — nom ustun; Bazis nomi «nom\rkod»
+            named = by_name.get(mat.lower()) or by_name.get(mat.splitlines()[0].strip().lower())
+            if named is not None and (op is None or (op.name or "").strip().lower() != (named.name or "").strip().lower()):
+                op = named
         has = bool(ref or mat)
         sym = sign or ((op.el.symbol if op is not None and op.el else "") or "")
         name = (op.name if op is not None else "") or mat
+        if op is None and not mat:
+            has = False
         if "cx" in s and "cy" in s:
             try:
                 c = (float(s["cx"]), float(s["cy"]))
@@ -562,8 +650,73 @@ def _bazis_edges_xnc(segs: list, el_ops: list[Operation], ref_ops: dict[str, Ope
         for a, b in zip(pts, pts[1:]):
             out.append(dict(x1=round(a[0], 3), y1=round(a[1], 3), x2=round(b[0], 3), y2=round(b[1], 3),
                             op_id=(op.id if op is not None else None) if has else None,
-                            name=name if has else "", symbol=sym if has else ""))
+                            name=name if has else "", symbol=sym if has else "", **({"arc": True} if len(pts) > 2 else {})))
     return out
+
+
+def side_segment(src: list[dict], side: str, W: float, H: float) -> Optional[dict]:
+    """Bazis konturining shu TO'G'RI tomon ustidagi eng uzun kromkali kesmasi (yo'q — None)."""
+    f = {"top": lambda x, y: y, "bottom": lambda x, y: H - y, "left": lambda x, y: x, "right": lambda x, y: W - x}[side]
+    best, bl = None, 20.0
+    for s in src:
+        if not s.get("arc") and abs(f(s["x1"], s["y1"])) <= SKIM_MM and abs(f(s["x2"], s["y2"])) <= SKIM_MM and (s.get("op_id") or s.get("edge")):
+            ln = math.dist((s["x1"], s["y1"]), (s["x2"], s["y2"]))
+            if ln > bl:
+                best, bl = s, ln
+    return best
+
+
+NOTE_MARK = "[mx2|"
+
+
+def note_to_attr(comment: str) -> Optional[str]:
+    """XNC dasturi izohidagi ixcham kontur (`… [mx2|L|W|nom^belgi;…|x1,y1,x2,y2,m[,cx,cy,mx,my | ,cx,cy,d0/d1]~…]`) → `mxFigure` JSON.
+    Bazis skripti (2026-11-30) shu izohni ham yozadi: boshqa kroy dasturlari noma'lum `mxFigure` atributini tashlab yuborishi mumkin,
+    XNC dasturi izohlarini esa saqlaydi. m — kromka raqami (1 dan), 0 — kromkasiz."""
+    i = (comment or "").find(NOTE_MARK)
+    j = comment.rfind("]") if i >= 0 else -1
+    if i < 0 or j < i:
+        return None
+    try:
+        L, W, mats, body = comment[i + len(NOTE_MARK):j].split("|", 3)
+        names = [m.split("^") for m in mats.split(";")] if mats else []
+        segs = []
+        for t in body.split("~"):
+            f = t.split(",")
+            s: dict = {k: float(v) for k, v in zip(("x1", "y1", "x2", "y2"), f[:4], strict=True)}
+            m = int(f[4])
+            s["el"] = ""
+            if m > 0:
+                s["mat"], s["sign"] = names[m - 1][0], (names[m - 1][1] if len(names[m - 1]) > 1 else "")
+            if len(f) >= 8:
+                s["cx"], s["cy"] = float(f[5]), float(f[6])
+                if f[7].startswith("d"):
+                    s["dir"] = f[7] == "d1"
+                else:
+                    s["mx"], s["my"] = float(f[7]), float(f[8])
+            segs.append(s)
+        return json.dumps(dict(v=2, frame="xnc", l=float(L), w=float(W), segs=segs), ensure_ascii=False)
+    except (ValueError, IndexError):
+        return None
+
+
+def to_attr(part: Part, refs: dict[str, str], names: dict[str, str], symbols: dict[str, str]) -> Optional[str]:
+    """`Part.figure_edges` → `<part mxFigure>` (v2, XNC koordinatalari) — `.project` eksportida figurali kromka yo'qolmasin
+    (2026-11-30: eksport yozmasdi, qayta import qilingan detal cheki taxminiy qoida bilan chiqardi)."""
+    src = getattr(part, "figure_edges", None) or []
+    if not src:
+        return None
+    segs = []
+    for s in src:
+        d = {k: round(float(s[k]), 3) for k in ("x1", "y1", "x2", "y2")}
+        oid = s.get("op_id")
+        d["el"] = refs.get(oid, "") if oid else ""
+        mat = names.get(oid, "") if oid else ""
+        mat = mat or s.get("name") or ""
+        if d["el"] or mat:
+            d["mat"], d["sign"] = mat, (symbols.get(oid, "") if oid else "") or s.get("symbol") or ""
+        segs.append(d)
+    return json.dumps(dict(v=2, frame="xnc", l=part.length, w=part.width, segs=segs), ensure_ascii=False, separators=(",", ":"))
 
 
 def _dist_seg(p, a, b) -> float:

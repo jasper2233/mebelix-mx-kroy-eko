@@ -56,7 +56,7 @@ PART_PATTERN_ATTR = re.compile(r"^part\.[\w.\-]+$")
 PRODUCT_PART_ATTRS = {
     **_t("id count usedCount minusCount groupInBlock groupInBlockMC groupInBlockMaxC", "i"),
     **_t("l w dl dw jl jw cl cw allowanceT allowanceB allowanceL allowanceR", "d"),
-    **_t("name description code part.code part.designation part.position eltMat elbMat ellMat elrMat", "s"),
+    **_t("name description code part.code part.designation part.position eltMat elbMat ellMat elrMat mxFigure", "s"),
     **_t("txt grts grbs grls grrs", "b"), **_t("elt elb ell elr grt grb grl grr", "r"),
 }
 # list / qoldiq (sheet / band ichida)

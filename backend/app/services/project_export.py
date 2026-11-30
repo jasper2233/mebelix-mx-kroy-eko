@@ -340,6 +340,12 @@ class _Exporter:
             a[attr] = f"@operation#{self.op_eid[gs.op_id]}"
             if gs.back_side:
                 a[attr + "s"] = "false"
+        from .figure import to_attr
+        el_ops = [o for o in self.p.operations if o.type == OpType.EL and o.id in self.op_eid]
+        fig = to_attr(pt, {o.id: f"@operation#{self.op_eid[o.id]}" for o in el_ops}, {o.id: _s(self._opname(o)) for o in el_ops},
+                      {o.id: _s(o.el.symbol if o.el else "") for o in el_ops})
+        if fig:
+            a["mxFigure"] = fig
         return a, dangling
 
     def _register_part(self, pt: Part, eid: str) -> None:

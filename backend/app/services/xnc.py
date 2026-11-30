@@ -1569,8 +1569,7 @@ def xnc_drawing_svg(op: Operation, project: Project | None = None, width_px: int
             dd = " ".join(path)
             D = max(float(cont.get("d") or 0.0), pxmm(1.5))
             if DRAW_CUTOFF and cont["dp"] >= x.thickness - 1e-6:
-                poly = _cutoff_polygon(cont["start"], cont["segs"], W, H, cont["C"])
-                if poly:
+                for poly in _cutoff_polygons(cont["start"], cont["segs"], W, H, cont["C"]):
                     pts = " ".join(("M" if i == 0 else "L") + f" {a:g} {b:g}" for i, (a, b) in enumerate(poly))
                     out.insert(under, f'<path class="xnc-cutoff" d="{pts} Z" fill="{DRAW_CUTOFF_FILL}" stroke="none"/>')
                     under += 1
@@ -1946,6 +1945,114 @@ def _cutoff_polygon(start, segs: list[dict], W: float, H: float, corr: int) -> l
                 return p1 if _in_poly(t, p1) else p2
         return p1 if _poly_area(p1) <= _poly_area(p2) else p2
     return p1 if _poly_area(p1) <= _poly_area(p2) else p2
+
+
+def _cut_runs(pts, W: float, H: float) -> list[tuple[list[tuple[float, float]], list[int]]]:
+    """Yo'lning detal ICHIDAN o'tgan bo'laklari: (nuqtalar, kesma raqamlari). Har kesma to'rtburchakka qirqiladi (Liang–Barsky);
+    chet ustidagi (nol chuqurlikdagi) qismlar hisobga olinmaydi; yo'l chetga tegsa — yangi bo'lak boshlanadi."""
+    out: list[tuple[list, list[int]]] = []
+    run: list = []
+    idx: list[int] = []
+
+    def flush():
+        nonlocal run, idx
+        if len(run) >= 2 and sum(math.dist(a, b) for a, b in zip(run, run[1:])) > 0.05:
+            out.append((run, idx))
+        run, idx = [], []
+    for k, (a, b) in enumerate(zip(pts, pts[1:])):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t0, t1 = 0.0, 1.0
+        for p, q in ((-dx, a[0]), (dx, W - a[0]), (-dy, a[1]), (dy, H - a[1])):
+            if abs(p) < 1e-12:
+                if q < 0:
+                    t0, t1 = 1.0, 0.0
+            elif p < 0:
+                t0 = max(t0, q / p)
+            else:
+                t1 = min(t1, q / p)
+        if t1 - t0 <= 1e-9:
+            flush()
+            continue
+        m = (t0 + t1) / 2
+        if not _inside_rect((a[0] + dx * m, a[1] + dy * m), W, H):
+            flush()
+            continue
+        pa, pb = (a[0] + dx * t0, a[1] + dy * t0), (a[0] + dx * t1, a[1] + dy * t1)
+        if run and (t0 > 1e-9 or not _inside_rect(a, W, H)):
+            flush()
+        if not run:
+            run = [pa]
+        run.append(pb)
+        idx.append(k)
+        if t1 < 1 - 1e-9:
+            flush()
+    flush()
+    return out
+
+
+TOUCH_GAP = 20.0            # yo'l chetga silliq tegib o'tsa (yoy chetdan 0.4 mm chiqib qaytadi) — shu oraliqqacha bitta qirra, mm
+TOUCH_TURN = 30.0           # … va yo'nalish shundan kam o'zgarsa, gradus (o'tkir burchak — alohida kesik)
+
+
+def _smooth_join(runs):
+    """Chetga silliq urinib davom etgan qo'shni bo'laklar — bitta bo'lak (uzluksiz egri qirra parchalanmasin)."""
+    out: list = []
+    for run, idx in runs:
+        if out:
+            p, pi = out[-1]
+            t = math.atan2(p[-1][1] - p[-2][1], p[-1][0] - p[-2][0])
+            u = math.atan2(run[1][1] - run[0][1], run[1][0] - run[0][0])
+            turn = abs((u - t + math.pi) % (2 * math.pi) - math.pi)
+            gap = math.dist(p[-1], run[0])
+            if gap <= TOUCH_GAP and math.degrees(turn) <= TOUCH_TURN:
+                out[-1] = (p + (run[1:] if gap < 1e-6 else run), pi + (idx if gap < 1e-6 else [idx[0], *idx]))
+                continue
+        out.append((run, idx))
+    return out
+
+
+def _split_cutoffs(pts, W: float, H: float, corr: int) -> list[tuple[list, list[int], list]] | None:
+    """Detalni bir necha joyda kesadigan ochiq yo'l (yoki burilish nuqtasi faqat chetda bo'lgan yo'l — 1240 «bok», 2026-11-30:
+    (−23, 98) → (100, 0) → (308, 147), bitta yo'lda ikki burchak): [(bo'lak nuqtalari, kesma raqamlari, olib tashlanadigan
+    ko'pburchak)]. None — oddiy yo'l (bitta bo'lak, `_cutoff_polygon` yetarli)."""
+    if len(pts) < 2 or math.dist(pts[0], pts[-1]) < 0.05 or _inside_rect(pts[0], W, H) or _inside_rect(pts[-1], W, H):
+        return None
+    runs = _smooth_join(_cut_runs(pts, W, H))
+    if not runs or (len(runs) == 1 and any(_inside_rect(p, W, H) for p in pts)):
+        return None
+
+    def ext(p, q):                                     # uchini detaldan 2 mm tashqariga cho'zish
+        dx, dy = p[0] - q[0], p[1] - q[1]
+        ln = math.hypot(dx, dy) or 1.0
+        return p[0] + dx / ln * 2, p[1] + dy / ln * 2
+    res = []
+    for run, idx in runs:
+        path = [ext(run[0], run[1]), *run, ext(run[-1], run[-2])]
+        poly = _cutoff_polygon(path[0], [dict(type="line", x=x, y=y) for x, y in path[1:]], W, H, 0)
+        if len(run) == 2 and not poly:                 # to'g'ri kesma: ichki nuqta — o'rtasi
+            poly = _cutoff_polygon(path[0], [dict(type="line", x=path[-1][0], y=path[-1][1])], W, H, 0)
+        if poly and corr in (1, 2) and len(run) > 2:
+            side = _cutoff_polygon(path[0], [dict(type="line", x=x, y=y) for x, y in path[1:]], W, H, corr)
+            if side and _poly_area(side) <= 0.5 * W * H:
+                poly = side
+        if poly:
+            res.append((run, idx, poly))
+    # bir-birining ichida yotgan bo'laklar (shtrix `evenodd` — ustma-ust tushsa teskari bo'lib qoladi): faqat tashqisi
+    keep = []
+    for n, (run, idx, poly) in enumerate(res):
+        m = ((run[0][0] + run[1][0]) / 2, (run[0][1] + run[1][1]) / 2)
+        if not any(k != n and _in_poly(m, o[2]) and _poly_area(o[2]) > _poly_area(poly) for k, o in enumerate(res)):
+            keep.append((run, idx, poly))
+    return keep or None
+
+
+def _cutoff_polygons(start, segs: list[dict], W: float, H: float, corr: int) -> list[list[tuple[float, float]]]:
+    """Skvoz yo'l ajratadigan barcha bo'laklar (`_cutoff_polygon` — bitta bo'lak)."""
+    sp = _split_cutoffs(_sample(start, segs), W, H, corr)
+    if sp:
+        return [p for _run, _idx, p in sp]
+    p = _cutoff_polygon(start, segs, W, H, corr)
+    return [p] if p else []
 
 
 def _band_edges(start, segs: list[dict], h: float) -> str:

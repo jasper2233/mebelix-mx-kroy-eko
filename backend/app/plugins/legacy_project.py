@@ -322,7 +322,7 @@ def import_project(data: bytes, filename: str = "") -> tuple[Project, list[str]]
                         allow_left=max(0.0, _f(pe.get("allowanceL"))), allow_right=max(0.0, _f(pe.get("allowanceR"))),
                         group_by=grp, group_min=max(0, _i(pe.get("groupInBlockMC"), 0)) if grp != "none" else 0,
                         group_max=max(0, _i(pe.get("groupInBlockMaxC"), 0)) if grp != "none" else 0,
-                        user_params=user_params_of(pe.attrib, "part.", ("part.code", "part.designation", "part.position")))
+                        user_params=user_params_of(pe.attrib, "part.", ("part.code", "part.designation", "part.position", "part.mxFigure")))
             if neg:
                 part.src_length = raw_l                      # None — faqat eni manfiy bo'lgan (bu holda uzunlik odatdagidek o'qiladi)
                 neg_src[pid] = (part, pe)
@@ -585,7 +585,11 @@ def import_project(data: bytes, filename: str = "") -> tuple[Project, list[str]]
                     setattr(target, f"edge_{side}", EdgeRef(op_id=edge_ops[ref].id))
             elif ref:
                 warnings.append(_("imp_edge_missing", id=sp, ref=ref))
-        fig_raw = pe.get("mxFigure")                       # (2026-11-22) Bazis skripti: figurali qirralar kromkasi
+        fig_raw = pe.get("mxFigure") or pe.get("part.mxFigure")                       # (2026-11-22) Bazis skripti: figurali qirralar kromkasi
+        if not fig_raw:                                    # boshqa dasturdan o'tgan fayl: ma'lumot XNC dasturi izohida
+            from ..services.figure import note_to_attr
+            fig_raw = next((a for sp2, xo in xnc_links if sp2 == sp and xo.xnc for c in xo.xnc.program
+                            if c.cmd == "Var" and (a := note_to_attr(c.comment))), None)
         if fig_raw:
             from ..services.figure import bazis_edges
             fe = bazis_edges(fig_raw, part.length, part.width, {s: getattr(part, f"edge_{s}").op_id
@@ -593,6 +597,16 @@ def import_project(data: bytes, filename: str = "") -> tuple[Project, list[str]]
                              [o for o in edge_ops.values()], ref_ops=edge_ops)
             for target in copies.get(sp, [part]):
                 target.figure_edges = [dict(e) for e in fe]
+                # «!СмЧт …» — figurali kromka belgisi tutash tomonga yozilgan (GibLab varianti): kontur kromkasi aniq bo'lsa tomonda
+                # faqat haqiqiy to'g'ri kromka qoladi (chekda soxta to'g'ri kromka chiqmasin)
+                if fe:
+                    from ..services.figure import SMCHT, side_segment
+                    names = {o.id: o.name or "" for o in edge_ops.values()}
+                    for side in ("top", "bottom", "left", "right"):
+                        oid = getattr(target, f"edge_{side}").op_id
+                        if oid and names.get(oid, "").startswith(SMCHT):
+                            s = side_segment(fe, side, target.length, target.width)
+                            setattr(target, f"edge_{side}", EdgeRef(op_id=s["op_id"] if s else None))
         for side, attr in (("top", "grt"), ("bottom", "grb"), ("left", "grl"), ("right", "grr")):
             ref = pe.get(attr)
             if ref and ref in groove_ops:

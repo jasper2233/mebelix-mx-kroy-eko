@@ -104,6 +104,20 @@
   haqiqiy (tozalangan) o'lcham (`clean_edges`, qayta ishlatishda torsovkasiz); qoldiq faqat aynan material kodi bo'yicha.
   Testlar `test_remnant_assign.py`, e2e `remnant_assign.spec.ts`, `picker_checkbox.spec.ts` (jadval tanlash katagi tuzatildi).
 
+## Holat (2026-11-30 — figurali chek: Bazis → GibLab / MX → MES to'liq zanjir)
+- Shikoyat: yangi skript bilan chiqarilgan fayldan chek kelishilganidek chiqmadi. Sabablar: (1) MES `.project` yuklaganda figurani
+  umuman hisoblamasdi (faqat MX paketi) → MES `services/giblab/figura.py` (geometriya MX `figure.py` / `xnc.py` dan aynan; birini
+  o'zgartirsangiz — ikkalasini); (2) MX `.project` eksporti `mxFigure` yozmasdi (`figure.to_attr`); (3) GibLab EL raqamlarini o'zgartiradi
+  (11 → 2, onlaynda sinaldi; `mxFigure` atributini saqlaydi) — kromka endi NOMI bo'yicha; (4) bitta yo'l bir necha bo'lak kessa yoki
+  burilish nuqtasi chetda bo'lsa figura chiqmasdi (1240: 165 detal) → `xnc._split_cutoffs` (chizmada ham `_cutoff_polygons`),
+  silliq urinish — bitta qirra (`_smooth_join`); (5) to'liq oval (kirish yoyi + dum) → `figure._tail_loop`; takror kesik → `_covered`;
+  kromka qalinligi o'lchamga qo'shilgan panel (ClipPanel yo'q) → `_snap_skims`; (6) «!СмЧт» tomon kontur ma'lumoti bo'lsa haqiqiy
+  to'g'ri kromkaga almashadi (`side_segment`).
+- Bazis skripti (`D:\yangi js`, `D:\baza\skript`): XNC izohiga ham ixcham kontur `[mx2|…]` (`figure.note_to_attr` — zaxira yo'l), dasturdagi
+  begona `null` yo'q; GibLab variantida ham mxFigure yoqildi (`GibLabExport200_giblab.prop`).
+- Sinov: haqiqiy Bazis (8 detal, 2 rejim), onlayn tizim («test uchun»), 222 fayl: MX = MES 1170/1170. MES oracle
+  `figura_project_oracle.py` 8/8. Chek rasmlari `uzgarishlar/chek tuzatish 2026-11-30/`.
+
 ## Holat (2026-11-24 — kroy kartasi yozuvlari ustma-ust tushmaydi)
 - Xodim skrini: tor tik detallarda (35×340) en raqamlari ustuni («3 4 0») va detal raqami bir joyga tushib o'qilmasdi
   (katta kartada shrift ≈ 30 px). Onlayn tizimda «test uchun» da shunday detallar bilan jonli tekshirildi (loyiha 5527529,

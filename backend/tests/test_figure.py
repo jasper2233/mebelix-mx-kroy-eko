@@ -278,3 +278,128 @@ def test_open_cut_reversed_correction_keeps_bigger_piece():
         return sum(inside(r) for r in f["removed"]) % 2 == 1
     assert not removed(100, 150) and not removed(600, 100)     # detalning o'zi — shtrixsiz
     assert removed(940, 170) and removed(500, 3)                # chiqindi — shtrix
+
+
+def test_one_path_cutting_two_corners_through_border_vertex():
+    """1240 «bok» (2026-11-30): bitta yo'l detal chetidagi nuqtada buriladi — ikki burchak kesigi (avval figura umuman chiqmasdi)."""
+    p, part, _el = _proj([_cmd("MillStart", X=-23.4261, Y=98.7409, DP=16, T="Mill8", D=8, C=2), _cmd("MillLine", X=100, Y=0),
+                          _cmd("MillLine", X=308.5017, Y=147.311)], length=284, width=350, edges=("top",))
+    f = F.compute(p, part)
+    assert len(f["removed"]) == 2 and len(f["cuts"]) == 2
+    assert sum(F._area(r) for r in f["removed"]) == pytest.approx(100 * 80 / 2 + 184 * 130 / 2, rel=0.01)
+    assert sorted(round(c["length"]) for c in f["cuts"]) == [128, 225] and all(c["shape"] == "line" for c in f["cuts"])
+
+
+def test_straight_side_between_rounded_corners_is_not_a_figure_cut():
+    """Yo'l ikki burchak orasida detal cheti bo'ylab yuradi: to'g'ri tomon (400 mm) figurali qirra emas."""
+    p, part, _el = _proj([_cmd("MillStart", X=-10, Y=100, DP=16, T="Mill8", D=8, C=2), _cmd("MillLine", X=0, Y=100),
+                          _cmd("MillLine", X=100, Y=0), _cmd("MillLine", X=500, Y=0), _cmd("MillLine", X=600, Y=100),
+                          _cmd("MillLine", X=610, Y=100)])
+    f = F.compute(p, part)
+    assert len(f["removed"]) == 2
+    assert [round(c["length"]) for c in f["cuts"]] == [141, 141]
+
+
+def test_same_cut_given_twice_is_counted_once():
+    """1240 «planka»: qiya propil va kontur bir joyni kesadi — shtrix yo'qolmasin (evenodd), qirra bir marta."""
+    cut = [_cmd("MillStart", X=500, Y=-10, DP=16, T="Mill8", D=8, C=0), _cmd("MillLine", X=500, Y=100), _cmd("MillLine", X=610, Y=100)]
+    p, part, _el = _proj(cut + cut)
+    f = F.compute(p, part)
+    assert len(f["removed"]) == 1 and f["edge_mm"] == pytest.approx(200, abs=0.2)
+
+
+def test_project_export_keeps_figure_edges():
+    """MX `.project` eksporti → import: figurali kromka (mxFigure) yo'qolmaydi (avval eksport yozmasdi)."""
+    from app.plugins.legacy_project import import_project
+    from app.services.project_export import export_project
+    p, part, el = _proj(NOTCH, edges=(), figure_edges=[])
+    part.figure_edges = [dict(x1=500, y1=0, x2=500, y2=100, op_id=el.id, name=el.name, symbol="A"),
+                         dict(x1=500, y1=100, x2=600, y2=100, op_id=None, name="", symbol="")]
+    a = F.compute(p, part)
+    xml = export_project(p).xml
+    assert b"mxFigure" in xml
+    q, _w = import_project(xml, "x.project")
+    qp = next(o for o in q.operations if o.type == OpType.CS).parts[0]
+    b = F.compute(q, qp)
+    key = [(c["path"], c["source"], (c["edge"] or {}).get("name")) for c in a["cuts"]]
+    assert key == [(c["path"], c["source"], (c["edge"] or {}).get("name")) for c in b["cuts"]]
+    assert [k[2] for k in key] == ["Kromka oq", None]
+
+
+def test_bazis_edge_found_by_name_when_el_number_changed():
+    """Boshqa dasturdan o'tgan fayl: EL raqami boshqa operatsiyaga tegishli — kromka nomi bo'yicha (Bazis nomi «nom\rkod»)."""
+    a = Operation(type=OpType.EL, name="1-19 qora", el=ELParams(symbol="A"))
+    b = Operation(type=OpType.EL, name="06-19 qora", el=ELParams(symbol="B"))
+    raw = ('{"v":2,"frame":"xnc","l":300,"w":300,"segs":[{"x1":0,"y1":0,"x2":10,"y2":10,"el":"@operation#1",'
+           '"mat":"06-19 qora\u000dKP","sign":"06-19"}]}')
+    r = F.bazis_edges(raw, 300, 300, {}, [a, b], ref_ops={"@operation#1": a})
+    assert r[0]["op_id"] == b.id
+
+
+def _xml(body, length, width, edges):
+    """Detal haqiqiy `.project` dasturidan (yoy yo'nalishi importdagidek)."""
+    from app.plugins.legacy_project import program_to_commands
+    cmds, _size = program_to_commands(f'<program dx="{length}" dy="{width}" dz="16"><tool name="Mill8" d="8"/>'
+                                      f'<var name="contMillDepth" type="double" expr="dz"/>{body}</program>')
+    p, part, el = _proj([], length=length, width=width, edges=edges)
+    next(o for o in p.operations if o.xnc).xnc.program = cmds
+    return p, part, el
+
+
+def test_curve_touching_side_smoothly_stays_one_edge():
+    """Sinov fayli «01_001» (2026-11-30): yoy detal chetidan 0.4 mm chiqib qaytadi — bitta uzluksiz qirra (parchalanmaydi)."""
+    p, part, _el = _xml('<ms x="-30" y="2000" dp="contMillDepth" name="Mill8" c="1"/><ml x="235.3979" y="2000"/>'
+                        '<mac x="283.9025" y="1937.8632" cx="235.3979" cy="1950" dir="false"/>'
+                        '<mac x="283.9025" y="62.1368" cx="4032.0508" cy="1000" dir="true"/>'
+                        '<mac x="235.3979" y="0" cx="235.3979" cy="50" dir="false"/><ml x="-30" y="0"/>', 285, 2000, ("top", "bottom"))
+    f = F.compute(p, part)
+    assert len(f["removed"]) == 1
+    assert len([c for c in f["cuts"] if c["shape"] == "curve"]) == 1
+
+
+def test_figure_edges_from_xnc_comment_when_attribute_lost():
+    """Boshqa dastur `mxFigure` ni tashlagan, XNC izohi qolgan — kromka izohdan olinadi, EL nomi bo'yicha."""
+    note = "Глубина [mx2|300|300|1-19 qora^A;06 oq^B|0,300,150,300,1~150,300,300,150,2,150,150,256.07,256.07~300,150,300,0,0]"
+    d = F.note_to_attr(note)
+    el1, el2 = (Operation(type=OpType.EL, name=n, el=ELParams(symbol=s)) for n, s in (("1-19 qora", "X"), ("06 oq", "Y")))
+    r = F.bazis_edges(d, 300, 300, {}, [el1, el2])
+    assert r[0]["op_id"] == el1.id and r[-1]["op_id"] is None
+    assert {s["op_id"] for s in r[1:-1]} == {el2.id}
+    assert F.note_to_attr("oddiy izoh") is None and F.note_to_attr("[mx2|buzuq]") is None
+
+
+def _oval(a):
+    return _xml(f'<ms x="{280 + a}" y="{-30 + a}" dp="contMillDepth" name="Mill8" c="1"/>'
+                f'<mac x="{250 + a}" y="{a}" cx="{250 + a}" cy="{-30 + a}" dir="true"/>'
+                f'<mac x="{250 + a}" y="{500 + a}" cx="{250 + a}" cy="{250 + a}" dir="false"/><ml x="{550 + a}" y="{500 + a}"/>'
+                f'<mac x="{550 + a}" y="{a}" cx="{550 + a}" cy="{250 + a}" dir="false"/><ml x="{220 + a}" y="{a}"/>',
+                800 + 2 * a, 500 + 2 * a, ("top", "bottom"))
+
+
+@pytest.mark.parametrize("inset", [0, 1])
+def test_full_oval_with_lead_in_and_tail(inset):
+    """Haqiqiy Bazis eksporti: to'liq oval kirish yoyi va chiqish dumi bilan (boshi-oxiri tutashmaydi); inset = 1 — kromka
+    qalinligi o'lchamga qo'shilgan (ClipPanel yo'q): avval figura umuman chiqmasdi."""
+    import math
+    p, part, _el = _oval(inset)
+    f = F.compute(p, part)
+    N, W, H = 60, f["size"][0], f["size"][1]
+    hit = sum(
+        sum(_in(q, r) for r in f["removed"]) % 2 for q in
+              [((i + .5) * W / N, (j + .5) * H / N) for i in range(N) for j in range(N)])
+    kept = 300 * 500 + math.pi * 250 ** 2
+    assert hit / N / N == pytest.approx(1 - kept / (W * H), abs=0.015)
+    # to'g'ri tomonlar (300 mm, kromkasi tomonda bor) figurali qirra bo'lib sanalmaydi
+    assert not [c for c in f["cuts"] if c["shape"] == "line" and c["length"] > 20]
+
+
+def _in(p, ring):
+    from app.services import xnc as X
+    return X._in_poly(p, [tuple(q) for q in ring])
+
+
+def test_smcht_side_replaced_by_real_straight_edge():
+    """GibLab varianti: figurali kromka belgisi «!СмЧт» tomonlarda; kontur ma'lumoti bor — tomonda faqat haqiqiy to'g'ri kromka."""
+    src = [dict(x1=0, y1=0, x2=250, y2=0, op_id="el"), dict(x1=0, y1=400, x2=0, y2=0, op_id=None)]
+    assert F.side_segment(src, "top", 600, 400)["op_id"] == "el"
+    assert F.side_segment(src, "left", 600, 400) is None and F.side_segment(src, "right", 600, 400) is None
