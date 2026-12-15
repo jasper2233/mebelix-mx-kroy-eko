@@ -47,6 +47,11 @@ def xml_text(job: SawJob, v2: bool = False) -> str:
     kerf = job.kerf
     out = ['<?xml version="1.0" encoding="UTF-8"?>', "<project>"]
     pno = {p.uid: i for i, p in enumerate(job.parts, 1)}           # print_code: detal operatsiyadagi tartib raqami
+    # Tekstura: KDT o'quvchisi (`PanelSaw.Import.FileReadXml.ReadXml`) detalning `texture` atributini butun son sifatida
+    # oladi (`TargetBoard.texture`), kesish xaritasini chizish (`PanelSaw.PanelCut.OpBoardDraw.OneTargetBoard`) esa
+    # 0 dan farqli bo'lsa detal ustiga kumush punktir chiziqlar chizadi — operator teksturani KDT'ning o'zida ko'radi.
+    # Faqat teksturali detalga yoziladi: qolgan fayllar avvalgidek bayt-ma-bayt. `kdt_texture=0` sozlamasi o'chiradi.
+    grain_uid = {p.uid for p in job.parts if p.grain} if str(job.params.get("kdt_texture", "1")) != "0" else set()
     nid = [ID_START]
     nodeno = 0
     rests: list[tuple[str, float, float]] = []
@@ -131,6 +136,8 @@ def xml_text(job: SawJob, v2: bool = False) -> str:
                     pa = dict(cut=num(c["cut"]), type=c["type"], id=str(c["id"]), code=c["code"])
                     if c["type"] == "1":
                         pa["print_code"] = str(pno.get(int(c["code"]), c["code"])) if c["code"].isdigit() else c["code"]
+                        if c["code"].isdigit() and int(c["code"]) in grain_uid:
+                            pa["texture"] = "1"
                     elif c["type"] == "3":
                         pa["print_code"] = c["code"]
                     out.append(_tag("part", pa, True))
@@ -285,6 +292,8 @@ def label_png_v2(job: SawJob, p: SawPart, index: int) -> Optional[bytes]:
         if p.product:
             d.text((16, 308), p.product[:40], font=F[26], fill=0)
         d.text((16, LH - 44), _stamp(), font=F[22], fill=0)
+        if p.grain:     # tekstura qulfi — detal uzunligi (birinchi o'lcham) bo'ylab
+            d.text((300, LH - 52), "ТЕКСТУРА ↕L", font=F[30], fill=0)
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         return buf.getvalue()

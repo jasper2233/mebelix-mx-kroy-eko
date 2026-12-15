@@ -45,6 +45,22 @@ def test_kdt_xml_v2_layout_and_print_codes():
         assert png[:4] == b"\x89PNG" and png[16:24] == (640).to_bytes(4, "big") + (480).to_bytes(4, "big")
 
 
+def test_kdt_xml_v2_texture_attr_only_on_grain_parts():
+    """Teksturali detalda `<part ... texture="1">` — KDT uni o'qib (`TargetBoard.texture`) kesish xaritasida detal ustiga
+    punktir chizadi; teksturasiz detal va qoldiq o'zgarmaydi. `kdt_texture=0` — atribut umuman yozilmaydi."""
+    job = _job([_map([_strip_doc()])])
+    for p in job.parts:
+        p.grain = p.uid == 2
+    txt = next(d for n, d in _unzip(_run("kdt_presize_xml", job)[1]) if n.endswith(".xml")).decode()
+    tagged = re.findall(r'<part [^>]*texture="1"[^>]*/>', txt)
+    assert tagged and all('code="2"' in t and 'type="1"' in t for t in tagged)
+    assert not re.search(r'<part [^>]*code="1"[^>]*texture=', txt)
+    keys = re.findall(r' (\w+)="', tagged[0])
+    assert keys == sorted(keys)                                    # alifbo tartibi saqlanadi
+    job.params["kdt_texture"] = "0"
+    txt0 = next(d for n, d in _unzip(_run("kdt_presize_xml", job)[1]) if n.endswith(".xml")).decode()
+    assert "texture=" not in txt0
+
 def test_kdt_xml_v2_children_in_map_order_and_inner_remnant():
     """Bo'laklar — kartadagi joylashuv tartibida (real fayllardan tiklangan 32 kroyning hammasida); polosa oxiridagi деловой
     qoldiq ham `type="3"` bilan yoziladi va etiketkasi chiqadi."""
