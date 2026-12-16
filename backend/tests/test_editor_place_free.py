@@ -32,7 +32,7 @@ def test_place_into_merged_free_column(client, sl, keep, rot):
     cs = p["operations"][0]["id"]
     client.patch(f"/api/projects/{pid}/operations/{cs}",
                  json={"cs_cut": {"kerf": 3, "trim_length": 2, "trim_width": 2, "use_grain": False, "max_rotations": ROT,
-                                  "min_trim_cut": 5}})
+                                  "min_trim_cut": 5, "deep_trim": False}})
     sid = _cs(client.get(f"/api/projects/{pid}").json(), cs)["sheets"][0]["id"]
     client.put(f"/api/projects/{pid}/operations/{cs}/sheets", json=[{"id": sid, "length": 2440, "width": 1220, "qty": 10000}])
     parts = [("sokl", 100, sl, 3), ("fasad", 717, 337, 8), ("fasad2", 237, 604, 3)]
@@ -92,7 +92,7 @@ def test_sliver_slot_falls_back(client):
     cs = p["operations"][0]["id"]
     client.patch(f"/api/projects/{pid}/operations/{cs}",
                  json={"cs_cut": {"kerf": 3, "trim_length": 2, "trim_width": 2, "use_grain": False, "max_rotations": 6,
-                                  "min_trim_cut": 5}})
+                                  "min_trim_cut": 5, "deep_trim": False}})
     sid = _cs(client.get(f"/api/projects/{pid}").json(), cs)["sheets"][0]["id"]
     client.put(f"/api/projects/{pid}/operations/{cs}/sheets", json=[{"id": sid, "length": 2440, "width": 1220, "qty": 10000}])
     client.post(f"/api/projects/{pid}/operations/{cs}/parts",

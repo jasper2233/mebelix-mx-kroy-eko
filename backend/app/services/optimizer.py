@@ -184,14 +184,52 @@ class _Cfg:
     cheap: Optional["_Cfg"] = None
     rng: Optional[random.Random] = None    # tasodifiy qayta urinishlar: nomzodlar tartibiga shovqin
     noise: float = 0.0                     # shovqin (o'rin bo'yicha standart og'ish)
+    deep: float = 0.0                      # chuqur (3+ darajali) polosa boshidagi tekislash (`deep_trim`)
+    deep_from: int = 2                     # shu darajadagi konteynerdan boshlab (polosa hovuzida daraxt 1 daraja siljigan)
 
     def fast(self) -> "_Cfg":
         """Pilot uchun tezkor (ochko'z) konfiguratsiya."""
         if self.cheap is None:
             self.cheap = _Cfg(kerf=self.kerf, min_trim=self.min_trim, max_level=self.max_level, mode="eff",
                               look=(1,), rollout=0, composite=False, min_strip_w=self.min_strip_w,
-                              max_strip_w=self.max_strip_w, max_types=self.max_types, budget=self.budget)
+                              max_strip_w=self.max_strip_w, max_types=self.max_types, budget=self.budget,
+                              deep=self.deep, deep_from=self.deep_from)
         return self.cheap
+
+
+def deep_trim(p: CSCutParams) -> float:
+    """KDT pilniy markazi 3+ darajali polosa boshida tekislaydigan qism: 1-daraja siljishining yarmi
+    ((torsovka + propil) / 2; real fayllarda 2.5 / 2.65 / 2.75). `deep_trim` o'chiq bo'lsa — 0."""
+    if not getattr(p, "deep_trim", False):
+        return 0.0
+    t = max(p.trim_length, p.trim_width)
+    if t <= 0:
+        return 0.0
+    return (t + (0 if p.trim_includes_kerf else p.kerf)) / 2
+
+
+def _deep_ok(root: "_N", r: float) -> bool:
+    """Har 3+ darajali polosada (ildiz — 0, polosalar — 1, ularning bo'laklari — 2) stanok sharti
+    trim + Σ bo'laklar + propillar <= uzunlik bajariladimi: bo'laklardan tashqaridagi joy >= r. Guruh (blok) tugunlari —
+    bitta detal, tekshirilmaydi."""
+    if r <= 0:
+        return True
+
+    def walk(n: "_N", d: int) -> bool:
+        if n.kind != "C":
+            return True
+        if d >= 2 and n.gk is None:
+            ax = n.axis
+            body = [c for c in n.children if c.kind != "W"]
+            if body:
+                st = n.x if ax == "x" else n.y
+                end = st + (n.l if ax == "x" else n.w)
+                first = min((c.x if ax == "x" else c.y) for c in body)
+                last = max(((c.x + c.l) if ax == "x" else (c.y + c.w)) for c in body)
+                if (first - st) + (end - last) < r - EPS:
+                    return False
+        return all(walk(c, d + 1) for c in n.children)
+    return walk(root, 0)
 
 
 def _other(axis: str) -> str:
@@ -215,6 +253,8 @@ def _strips_ok(root: "_N", p: CSCutParams, both_axes: bool) -> bool:
     «Максимальная длина полосы» — polosa uzunligi (ko'ndalang o'lcham) chegaradan oshsa, ikkinchi yo'nalish ruxsat bo'lganda rad."""
     if root.kind != "C":
         return True
+    if not _deep_ok(root, deep_trim(p)):      # 3+ darajali polosada KDT tekislashi uchun joy (2026-12-16)
+        return False
     ax = root.axis
     if p.max_strip_length and both_axes:
         cross = root.w if ax == "x" else root.l
@@ -444,21 +484,26 @@ def _make_child(pool: _Pool, counts, used, cfg: _Cfg, x0, y0, pos, s, C, axis, l
         return _N(cx, cy, cl, cw, level, "P", s=si, rot=r), cl * cw
     if not allow_container or level > cfg.max_level:
         return None, 0.0          # level > max_level: konteyner (ichki kesim) kerak, lekin burilishlar chegarasi yetmaydi
+    # 2-darajadan chuqur konteyner (KDT 3-qatlami): stanok uni avval `cfg.deep` ga tekislaydi — bo'laklar shundan keyin
+    # boshlanadi (oxirida qolgan joy avvalgidek 0 yoki ≥ min. obrezka)
+    st0 = cfg.deep if level >= cfg.deep_from else 0.0
     if level >= cfg.max_level:
         # oxirgi konteyner darajasi: ichidagi detallar (keyingi, eng oxirgi daraja) ko'ndalang bo'yicha aniq mos
         # bo'lishi shart — ularni chiqindidan ajratish uchun yana bir burilish kerak bo'lmasin
-        kids, area = _fill_exact(pool, counts, used, cfg, cx, cy, cl, cw, _other(axis), level + 1, far_c)
+        kids, area = _fill_exact(pool, counts, used, cfg, cx, cy, cl, cw, _other(axis), level + 1, far_c, st0)
     else:
-        kids, area = _fill(pool, counts, used, cfg, cx, cy, cl, cw, _other(axis), level + 1, 0.0, far_c, 0.0)
+        kids, area = _fill(pool, counts, used, cfg, cx, cy, cl, cw, _other(axis), level + 1, st0, far_c, 0.0)
     if not kids or area <= 0:
         return None, 0.0
     return _N(cx, cy, cl, cw, level, "C", axis=_other(axis), children=kids), area
 
 
-def _fill_exact(pool: _Pool, counts, used, cfg: _Cfg, x0, y0, L, W, axis, level, far_a: float = 0.0):
+def _fill_exact(pool: _Pool, counts, used, cfg: _Cfg, x0, y0, L, W, axis, level, far_a: float = 0.0,
+                start: float = 0.0):
     """Eng oxirgi daraja: hududni `axis` bo'ylab faqat ko'ndalang o'lchami hududga AYNAN teng detallar bilan
     to'ldirish (har biri bitta kesim bilan ajraladi). Ketma-ketlik — qolgan joyga sig'adigan eng kattasi
-    (qolgan tilim minimal obrezka qoidasini buzmasin). Qaytaradi: (bolalar — oxirida chiqindi bilan, maydon)."""
+    (qolgan tilim minimal obrezka qoidasini buzmasin). `start` — boshidagi siljish (chuqur polosa tekislashi).
+    Qaytaradi: (bolalar — oxirida chiqindi bilan, maydon)."""
     E, C = (L, W) if axis == "x" else (W, L)
     lst = pool.cross[axis].get(_r3(C))
     if not lst:
@@ -467,7 +512,7 @@ def _fill_exact(pool: _Pool, counts, used, cfg: _Cfg, x0, y0, L, W, axis, level,
     blocks = pool.has_blocks
     kids: list[_N] = []
     area = 0.0
-    pos = 0.0
+    pos = start
     while True:
         R = E - pos
         if R <= EPS:
@@ -1095,7 +1140,7 @@ def _best_sheet(pool: _Pool, counts, zone: _Zone, p: CSCutParams, axes: list[str
     target_all — hammasi sig'ishi kerak (topilishi bilan to'xtaydi)."""
     best: Optional[_Sheet] = None
     # max_level — oxirgi KONTEYNER darajasi (detallar undan bir daraja pastda, ya'ni ≤ max_rotations)
-    base = dict(kerf=p.kerf, min_trim=p.min_trim_cut, max_level=max(1, p.max_rotations) - 1,
+    base = dict(kerf=p.kerf, min_trim=p.min_trim_cut, max_level=max(1, p.max_rotations) - 1, deep=deep_trim(p),
                 min_strip_w=p.min_strip_width, max_strip_w=p.max_strip_width, max_types=p.max_part_types_per_map)
     need = sum(counts)
     # Qat'iy muddat: «hammasi sig'sin» (target_all) qidiruvi muddatdan biroz oshishi mumkin, lekin cheksiz emas;
@@ -3162,6 +3207,7 @@ class _StripPool:
         self.cap = zone.UW if axis == "y" else zone.UL
         self.E = zone.UL if axis == "y" else zone.UW
         self.base = dict(kerf=cut.kerf, min_trim=cut.min_trim_cut, max_level=max(1, cut.max_rotations) - 2,
+                         deep=deep_trim(cut), deep_from=1,
                          min_strip_w=cut.min_strip_width, max_strip_w=cut.max_strip_width,
                          max_types=cut.max_part_types_per_map)
         self.lo = cut.min_strip_width or 0.0

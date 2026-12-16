@@ -125,6 +125,28 @@ def _check_trim(n: dict, xend: float, yend: float, mt: float) -> list[tuple[str,
     return errs
 
 
+def deep_violations(n: dict, r: float, d: int = 0) -> list[float]:
+    """3+ darajali polosalar (ildiz — 0, polosalar — 1, ularning bo'laklari — 2), bo'laklardan tashqari joyi `r` dan
+    kam: KDT pilniy markazi ularni avval r ga tekislaydi va oxirgi bo'lak shuncha kalta chiqadi. Qaytaradi: yetmagan mm."""
+    out: list[float] = []
+    if r <= 0 or n.get("k") != "C":
+        return out
+    if d >= 2 and n.get("g") is None:
+        ax = n["a"]
+        body = [c for c in n["c"] if c["k"] != "W"]
+        if body:
+            st = n["x"] if ax == "x" else n["y"]
+            end = st + (n["l"] if ax == "x" else n["w"])
+            first = min(c["x"] if ax == "x" else c["y"] for c in body)
+            last = max((c["x"] + c["l"]) if ax == "x" else (c["y"] + c["w"]) for c in body)
+            free = (first - st) + (end - last)
+            if free < r - TOL:
+                out.append(round(r - free, 2))
+    for c in n["c"]:
+        out += deep_violations(c, r, d + 1)
+    return out
+
+
 def _group_boxes(n: dict, out: list) -> None:
     """Guruh (blok) tugunlari: (x, y, l, w, guruh propili)."""
     if n.get("k") == "C" and n.get("g") is not None:

@@ -31,17 +31,20 @@ def job(args):
     cut = CSCutParams(kerf=j["kerf"], trim_length=j["trimL"], trim_width=j["trimW"], max_rotations=j["max_turns"],
                       complex_strips=j["complex"], min_trim_cut=j["min_trim"], trim_includes_kerf=j["trim_includes_kerf"],
                       first_cut=FirstCutDir(j["direct"]) if j["direct"] in (0, 1, 2, 3, 4) else FirstCutDir.ANY,
-                      quality=quality)
+                      quality=quality, deep_trim=os.environ.get("DEEP_OFF") is None)
     mat = CSMaterialParams(remnant_min_side1=j["rem1"], remnant_min_side2=j["rem2"], remnant_min_area=j["rem_area"])
     st = [StockSheet(id="s", length=s["l"], width=s["w"])]
     t0 = time.time()
     res = mod.optimize(items, st, cut, mat)
     dt = time.time() - t0
     errs = len(validate(res, items, st, cut))
+    from app.services.validate import deep_violations
+    r = mod.deep_trim(cut.model_copy(update=dict(deep_trim=True)))
+    deep = sum(len(deep_violations(m.strips[0], r)) for m in res.maps if m.strips)
     biz = sum(o.length * o.width / 1e6 * m.copies for m in res.maps for o in m.offcuts if o.kind == "remnant" and o.business)
     return dict(k=k, sheets=res.total_sheets, gl=j["gl_sheets"], unpl=len(res.unplaced), t=dt, file=j["file"], op=j["op"],
                 n=len(items), biz=round(biz, 4), gl_biz=j.get("gl_business_m2"), cut=res.total_cut_length_m,
-                gl_cut=j.get("gl_cut_m"), errs=errs, valid=j.get("valid", True))
+                gl_cut=j.get("gl_cut_m"), errs=errs, valid=j.get("valid", True), deep=deep)
 
 
 def main():
@@ -67,6 +70,8 @@ def main():
     print(f"{tag}: {len(v)} kroy | listlar MebeliX {me}, avvalgi {gl} | kam {better}, teng {len(v) - better - worse}, "
           f"ko'p {worse} | tekshiruv xatosi {sum(o['errs'] for o in out)} | joylashmagan {sum(o['unpl'] for o in v)} | "
           f"eng uzoq {max(o['t'] for o in out):.1f} s | jami {time.time() - t:.0f} s")
+    print(f"   chuqur polosada KDT tekislashiga joy yetmaydi: {sum(o.get('deep', 0) for o in out)} polosa, "
+          f"{sum(1 for o in out if o.get('deep'))} kroyda")
     print(f"   listlar soni teng {len(eq)} kroyda: деловой qoldiq {bz:.1f} m² (avvalgi {gbz:.1f}) | "
           f"kesish uzunligi {cu:.0f} m (avvalgi {gcu:.0f})")
     for o in v:

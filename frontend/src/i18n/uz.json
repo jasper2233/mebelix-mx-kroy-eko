@@ -546,6 +546,8 @@
    "cost_material": "Material narxi (list)",
    "cost_op": "Ish narxi",
    "cut": "Kroy parametrlari",
+   "deep_trim": "3-daraja va chuqurroq polosalarni tekislash",
+   "deep_trim_hint": "Pilniy markaz (KDT) bunday polosani avval (torsovka + propil) / 2 ga tekislaydi — polosada joy qoldiriladi, aks holda oxirgi detal kalta chiqadi",
    "end_offset": "Oxiridagi minimal otstup",
    "end_offset_hint": "Torsovka yuqori va chap chetdan; past va o'ngda minimal otstup qoladi (standart — torsovka kabi). Har qiymatga propil qo'shiladi; 0 — kesim yo'q.",
    "est_fill": "Taxminiy to'ldirish foizi",

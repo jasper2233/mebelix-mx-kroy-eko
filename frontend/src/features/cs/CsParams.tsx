@@ -149,6 +149,8 @@ ${t("cs.params_invalidate_text")}` : ""),
           <Field label={t("cs.p.max_strip")} unit={t("u.mm")} hint={t("cs.p.max_strip_hint")} help="max_strip"><Num value={c.max_strip_width} min={0} max={20000} onCommit={(v) => pc({ max_strip_width: n(v) })} /></Field>
           <Field label={t("cs.p.max_strip_len")} unit={t("u.mm")} help="max_strip_len"><Num value={c.max_strip_length} min={0} max={100000} onCommit={(v) => pc({ max_strip_length: n(v, 10000) })} /></Field>
           <Field label={t("cs.p.min_trim")} unit={t("u.mm")} hint={t("cs.p.min_trim_hint")} help="min_trim"><Num value={c.min_trim_cut} min={0} max={500} onCommit={(v) => pc({ min_trim_cut: n(v, 5) })} /></Field>
+          <CheckRow checked={c.deep_trim ?? true} label={t("cs.p.deep_trim")} hint={t("cs.p.deep_trim_hint")}
+            onChange={(v) => pc({ deep_trim: v })} testid="cs-deep-trim" />
           {/* Optimizatorga ulanmagan bayroqlar: qiymat loyihada saqlanadi, kroyga ta'sir qilmaydi (izoh — maslahat va «?» yordamida).
               «Группировка деталей по свойствам» — havola, «Объединение деталей» yoqilganda faol (yordam oynasini ochadi) */}
           <CheckRow checked={c.merge_parts} label={t("cs.p.merge")} hint={t("cs.p.merge_hint")} onChange={(v) => pc({ merge_parts: v })}
