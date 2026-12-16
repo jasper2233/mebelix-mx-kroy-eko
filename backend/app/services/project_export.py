@@ -651,6 +651,34 @@ def _serialize(root: ET.Element) -> bytes:
     return (PROLOG + "\n" + text + "\n").encode("utf-8")
 
 
+def mes_label_nums(project: Project) -> dict[str, dict[int, int]]:
+    """MES `.project` ni o'qiganda detalga beradigan etiketka raqami (`label_num`): CS op id → {detal uid → raqam}.
+    MES parseri fayldagi hamma `<operation typeId="CS">` ichidagi `<part id>` stublarini fayl bo'ylab ketma-ket sanaydi
+    (detallar, list qatorlari va qoldiq qatorlari ham) va detal qatoriga oxirgi stub raqamini yozadi (bir qator bir nechta
+    operatsiyada bo'lsa — keyingisi). Shuning uchun raqam shu eksporterning o'zi yozadigan daraxtdan olinadi (qayta
+    hisoblanmaydi — eksport o'zgarsa ham farq qilmaydi). KDT XML (`ppfmt/saw_kdt_xml.py`, `mebelix_label`) ishlatadi."""
+    ex = _Exporter(project)
+    root = ex.build()
+    lab: dict[str, int] = {}
+    n = 0
+    for oe in root.findall("operation"):
+        if oe.get("typeId") != "CS":
+            continue
+        for st in oe.findall("part"):
+            n += 1
+            lab[st.get("id", "")] = n
+    out: dict[str, dict[int, int]] = {}
+    for o in project.operations:
+        if o.type != OpType.CS or o.id not in ex.op_eid:
+            continue
+        d = out.setdefault(o.id, {})
+        for pt in o.parts:
+            v = lab.get(ex.part_eid.get(id(pt), ""))
+            if v is not None:
+                d[pt.uid] = v
+    return out
+
+
 def export_project(project: Project, *, validate: bool = True) -> ExportResult:
     """Loyiha → `.project` (UTF-8 XML). `validate=True` — natija o'z sxemamiz bo'yicha tekshiriladi (xato — `ExportError`)."""
     ex = _Exporter(project)

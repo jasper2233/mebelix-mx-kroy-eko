@@ -110,6 +110,29 @@ Har detal-qator uchun bitta rasm (dona soniga emas). Tarkibi (3161 misolida, ano
 * to'rt tomonda kromka nomi (`(A)1-19 Sasna` — EL operatsiyasi belgisi + kromka materiali) faqat kromkali tomonlarda; yon tomonlarda o'lcham raqamlari.
 Rasm o'lchami 464×484, 1 bit. Stanok uni faqat chop etish uchun ishlatadi deb taxmin qilinadi.
 
+### 3.6 MebeliX qo'shimcha atributlari (`mebelix_*`, faqat `kdt_presize_xml` — v2)
+KDT o'quvchisi faqat o'zi biladigan atribut nomlarini o'qiydi, qolganlarini e'tiborsiz qoldiradi. Bu atributlarni KDT ichidagi
+o'zimizning plagin o'qiydi (detalni bo'yash, MES detalini topish). Alifbo tartibida yoziladi (qolgan atributlar kabi);
+`<parts>` ro'yxatiga **hech narsa qo'shilmaydi** (qoldiq etiketkalari `rests_of` shu ro'yxatdan olinadi).
+Stanok sozlamasi `kdt_mebelix=0` — o'chiq: fayl avvalgidek bayt-ma-bayt (standart `1`). Teksturali detaldagi `texture="1"`
+alohida sozlama (`kdt_texture`).
+
+| Element | Atribut | Qachon / qiymat |
+|---|---|---|
+| `<panelK>` | `mebelix_order="B-2026-047"` | MES buyurtma raqami: `mes_sent.order_number`, bo'lmasa `mes_order_ref`; bo'sh — yozilmaydi |
+| `<panelK>` | `mebelix_qoldiq_list="1"` | karta ombor qoldig'idan kesilgan (`CutMap.is_remnant`, list `is_remnant` / `source_remnant_id`) |
+| `<part type="1">` | `mebelix_label="<n>"` | MES `.project` ni o'qiganda shu detalga beradigan `label_num` (pastda) |
+| `<part type="1">` | `mebelix_nostandart="1"` | detal nomi «#» bilan tugaydi (MES `custom_part_suffix` standarti) |
+| `<part type="3">` | `mebelix_remnant_no="<n>"` | kartadagi qoldiq raqami (Д№, MES paketidagi `remnant_no`) |
+| `<part type="3">` | `mebelix_qoldiq="ombor"` / `"mijoz"` | hamma nusxasi omborga yoziladi / mijozga beriladi; aralash yoki noma'lum — yozilmaydi |
+
+* `mebelix_label`: MES parseri fayldagi barcha `<operation typeId="CS">` ichidagi `<part id>` stublarini (detallar, list va
+  qoldiq qatorlari) fayl bo'ylab ketma-ket sanaydi — 1-CS operatsiyada `print_code` ga teng, keyingilarida oldingi
+  operatsiyalar stublari qadar katta. Raqam `.project` eksporterining o'zi quradigan daraxtdan olinadi
+  (`project_export.mes_label_nums`), qayta hisoblanmaydi. Operatsiya loyihada bo'lmasa — yozilmaydi.
+* `mebelix_qoldiq`: MES paketi bilan bitta qoida — `warehouse.offcut_fate` (foiz qoidasi / texnolog tanlovi, qoida yo'q
+  bo'lsa деловой; «Исп. кол-во» va foiz bo'yicha mijozga bo'laklar — `mijoz`).
+
 ## 4. Loyiha → fayl moslashuvi (tekshirilgan misollar)
 
 | Loyiha | XML | Misol (anonim) |
