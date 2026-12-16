@@ -28,7 +28,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..i18n import _
 from ..models import OpType, Operation, PostprocessorProfile, Project
-from . import remnant_rules
 
 PACKAGE_FORMAT = "mebelix.kroy.mes-package"
 VERSION = 1
@@ -459,7 +458,7 @@ def build(project: Project, *, mes_order_id: Optional[int] = None, mes_order_num
     from .calc import edge_usage, op_part, total_qty, warehouse_request
     from .postprocessors import MACHINE_BY_KEY, pp_label
     from .render import part_edges, rotate_edges
-    from .warehouse import rem_key
+    from .warehouse import offcut_fate
 
     if files not in ("inline", "meta"):
         raise HTTPException(400, _("mes_pkg_files"))
@@ -551,13 +550,11 @@ def build(project: Project, *, mes_order_id: Optional[int] = None, mes_order_num
         stock = {s.id: s for s in o.sheets}
         kerf = float(o.cs_cut.kerf) if o.type == OpType.CS and o.cs_cut else float(o.cl.kerf) if o.type == OpType.CL and o.cl else 0.0
         cm = CutMapMaterial(material_ref=o.id, kind=_kind(o), kerf=kerf)
-        taken_left = {k: int(v or 0) for k, v in (res.taken_remnants or {}).items()}
         # Omborga olib qolinadigan bo'lak — `warehouse.kept_pieces` / MES kirimi bilan AYNAN bir qoida (foiz yoki
         # texnolog tanlovi, qoida yo'q bo'lsa деловой). Avval paket faqat деловой belgisiga qarardi: foiz qoidasi
         # bilan MES ga yozilgan bo'lak paketda yo'q edi — MES unga ATX yorlig'i chiqarolmasdi (EKO 3e)
-        cls = remnant_rules.classify(o, None, require_rule=False) if o.type == OpType.CS else None
-        keep_keys = {pc["key"] for pc in cls["pieces"] if pc["keep"]} if cls is not None else None
-        for m in res.maps:
+        fate = offcut_fate(o)
+        for mi, m in enumerate(res.maps):
             no += 1
             st = stock.get(m.sheet_id)
             rid = st.source_remnant_id if st else None
@@ -586,12 +583,8 @@ def build(project: Project, *, mes_order_id: Optional[int] = None, mes_order_num
                         if i < len(pk.instances):
                             pk.instances[i].pattern_no, pk.instances[i].cell_index, pk.instances[i].sheet_copy = no, c.cell, cp
                             next_inst[pk.mx_id] = i + 1
-            for of in m.offcuts:
-                if keep_keys is not None and not getattr(of, "in_part", False):
-                    kept = remnant_rules.piece_key(m.index, round(max(of.length, of.width), 1),
-                                                   round(min(of.length, of.width), 1)) in keep_keys
-                else:
-                    kept = of.kind == "remnant" and bool(of.business)
+            for oi, of in enumerate(m.offcuts):
+                kept, dest = fate.get((mi, oi), (False, []))
                 if of.kind != "remnant" and not kept:
                     continue
                 c = CutCell(cell=len(cells) + 1, x=of.x, y=of.y, w=of.length, h=of.width, waste=True,
@@ -600,11 +593,7 @@ def build(project: Project, *, mes_order_id: Optional[int] = None, mes_order_num
                 if not kept:
                     continue
                 for cp in range(1, m.copies + 1):
-                    k = rem_key(True, of.length, of.width)
-                    to_wh = True
-                    if taken_left.get(k, 0) > 0:
-                        taken_left[k] -= 1
-                        to_wh = False
+                    to_wh = dest[cp - 1]
                     n = len(remnants) + 1
                     remnants.append(Remnant(id=f"ATX-{number}-{n}" if number else None, n=n, material_ref=o.id,
                                             material_code=o.code, material_name=o.name, thickness=_thickness(o),

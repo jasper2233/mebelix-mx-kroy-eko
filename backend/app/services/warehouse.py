@@ -198,6 +198,44 @@ def client_pieces(op: Operation, rules=None) -> list[dict]:
             for (L, W), n in sorted(cnt.items(), key=lambda kv: -kv[0][0] * kv[0][1])]
 
 
+def offcut_fate(op: Operation, rules=None) -> dict[tuple[int, int], tuple[bool, list[bool]]]:
+    """Kroy natijasidagi har bo'lak taqdiri: (karta `result.maps` dagi o'rni, `offcuts` dagi o'rni) → (kept, nusxalar).
+    kept — omborga olinadigan bo'lak (foiz qoidasi / texnolog tanlovi, qoida yo'q bo'lsa деловой); nusxalar — har karta nusxasi
+    uchun True (omborga) / False (mijozga: «Исп. кол-во» kept bo'lakdan ayriladi, foiz qoidasi bo'yicha mijozga bo'lak — hamma
+    nusxasi False). Na omborga, na mijozga bo'lakda ro'yxat bo'sh. Bitta qoida — MES paketi (`mes_package.build`) va KDT XML
+    (`ppfmt/saw_kdt_xml.py`, `mebelix_qoldiq`) shundan oladi, ular bir-biridan farq qilmasin."""
+    res = op.result
+    if not res:
+        return {}
+    cls = remnant_rules.classify(op, rules, require_rule=False) if op.type == OpType.CS else None
+    keep_keys = {pc["key"] for pc in cls["pieces"] if pc["keep"]} if cls is not None else None
+    # `client_pieces` dagi shart: qoida bo'lsa — foizdan kichik qoldiq, qoida yo'q — texnolog «mijozga» deb belgilagani
+    client_keys = {pc["key"] for pc in cls["pieces"] if not pc["keep"] and pc["kind"] == "remnant"
+                   and (cls["percent"] is not None or pc["manual"])} if cls is not None else set()
+    taken_left = {k: int(v or 0) for k, v in (res.taken_remnants or {}).items()}
+    out: dict[tuple[int, int], tuple[bool, list[bool]]] = {}
+    for mi, m in enumerate(res.maps):
+        for i, of in enumerate(m.offcuts):
+            key = remnant_rules.piece_key(m.index, round(max(of.length, of.width), 1), round(min(of.length, of.width), 1))
+            if keep_keys is not None and not getattr(of, "in_part", False):
+                kept = key in keep_keys
+            else:
+                kept = of.kind == "remnant" and bool(of.business)
+            dest: list[bool] = []
+            if kept:
+                k = rem_key(True, of.length, of.width)
+                for _cp in range(m.copies):
+                    if taken_left.get(k, 0) > 0:
+                        taken_left[k] -= 1
+                        dest.append(False)
+                    else:
+                        dest.append(True)
+            elif key in client_keys and not getattr(of, "in_part", False):
+                dest = [False] * m.copies
+            out[(mi, i)] = (kept, dest)
+    return out
+
+
 def business_remnants(op: Operation) -> list[dict]:
     """Omborga yoziladigan qoldiqlar (nusxalar bilan), xom o'lcham bo'yicha guruhlangan (`kept_pieces` yig'indisi)."""
     cnt: Counter = Counter()

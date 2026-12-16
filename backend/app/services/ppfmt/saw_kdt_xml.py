@@ -38,6 +38,65 @@ def _tag(name: str, attrs: dict, close: bool) -> str:
     return f"<{name} {body}{'/' if close else ''}>"
 
 
+class _Mx:
+    """MebeliX qo'shimcha atributlari (`mebelix_*`, faqat v2) uchun ma'lumot. KDT o'quvchisi
+    (`PanelSaw.Import.FileReadXml.ReadXml`) faqat o'zi biladigan atribut nomlarini o'qiydi — bularni e'tiborsiz qoldiradi;
+    ularni KDT ichidagi o'zimizning plagin o'qiydi (detalni bo'yash, MES detalini topish)."""
+
+    def __init__(self, job: SawJob):
+        pr, op = job.project, job.op
+        sent = getattr(pr, "mes_sent", None)
+        # MES buyurtma raqami (B-YYYY-NNN): «Отправить в MES» dan keyin `mes_sent.order_number`, MES buyurtmasidan yasalgan
+        # loyihada `mes_order_ref` (MES uni buyurtma raqami bilan beradi)
+        self.order = ((getattr(sent, "order_number", "") or "").strip() or (pr.mes_order_ref or "").strip())
+        self.rem_sheets = {s.id for s in op.sheets if s.is_remnant or s.source_remnant_id}
+        self.custom = {p.uid for p in job.parts if (p.name or "").strip().endswith("#")}     # nostandart: nom oxirida «#»
+        # MES etiketka raqami — `.project` eksporti yozadigan stub tartibidan (operatsiya loyihada bo'lmasa — yo'q)
+        self.labels: dict[int, int] = {}
+        if any(o is op for o in pr.operations):
+            try:
+                from ..project_export import mes_label_nums
+                self.labels = mes_label_nums(pr).get(op.id, {})
+            except Exception:      # noqa: BLE001 — eksport qurilmasa raqam yozilmaydi, XML baribir chiqadi
+                self.labels = {}
+        # qoldiq taqdiri (omborga / mijozga) — MES paketi bilan bitta qoida (`warehouse.offcut_fate`)
+        self.fate: dict[tuple[int, int], tuple[bool, list[bool]]] = {}
+        if op.result and op.result.maps and len(op.result.maps) == len(job.maps):
+            try:
+                from ..warehouse import offcut_fate
+                self.fate = offcut_fate(op)
+            except Exception:      # noqa: BLE001
+                self.fate = {}
+
+    def panel(self, job: SawJob, P, pa: dict) -> None:
+        if self.order:
+            pa["mebelix_order"] = _attr(self.order)
+        if P.map.is_remnant or P.map.sheet_id in self.rem_sheets:
+            pa["mebelix_qoldiq_list"] = "1"
+
+    def part(self, uid: int, pa: dict) -> None:
+        if uid in self.labels:
+            pa["mebelix_label"] = str(self.labels[uid])
+        if uid in self.custom:
+            pa["mebelix_nostandart"] = "1"
+
+    def rest(self, job: SawJob, P, number: int, pa: dict) -> None:
+        if not number:
+            return
+        pa["mebelix_remnant_no"] = str(number)
+        mi = next((i for i, m in enumerate(job.maps) if m is P.map), None)
+        oi = next((i for i, o in enumerate(P.map.offcuts) if o.get("number") == number and o.get("kind") == "remnant"),
+                  None) if mi is not None else None
+        if oi is None:
+            return
+        _kept, dest = self.fate.get((mi, oi), (False, []))
+        if dest and all(dest):
+            pa["mebelix_qoldiq"] = "ombor"
+        elif dest and not any(dest):
+            pa["mebelix_qoldiq"] = "mijoz"
+        # nusxalarning bir qismi omborga, bir qismi mijozga — aniq emas, yozilmaydi
+
+
 def xml_text(job: SawJob, v2: bool = False) -> str:
     """KDT XML. v1 — 2021 yilgi onlayn namuna (ko'p qatorli, `print_code` siz). v2 — korxonada stanokda hozir ishlayotgan
     fayllar (2026-10-26, `post/` — 10 buyurtma): bitta qator, atributlar alifbo tartibida, detal va qoldiqda `print_code`
@@ -52,6 +111,8 @@ def xml_text(job: SawJob, v2: bool = False) -> str:
     # 0 dan farqli bo'lsa detal ustiga kumush punktir chiziqlar chizadi — operator teksturani KDT'ning o'zida ko'radi.
     # Faqat teksturali detalga yoziladi: qolgan fayllar avvalgidek bayt-ma-bayt. `kdt_texture=0` sozlamasi o'chiradi.
     grain_uid = {p.uid for p in job.parts if p.grain} if str(job.params.get("kdt_texture", "1")) != "0" else set()
+    # `mebelix_*` atributlari (sinf `_Mx`): `kdt_mebelix=0` — o'chiq, fayl avvalgidek bayt-ma-bayt
+    mx = _Mx(job) if v2 and str(job.params.get("kdt_mebelix", "1")) != "0" else None
     nid = [ID_START]
     nodeno = 0
     rests: list[tuple[str, float, float]] = []
@@ -64,11 +125,14 @@ def xml_text(job: SawJob, v2: bool = False) -> str:
 
     for pi, P in enumerate(patterns(job), 1):
         L, W = P.dimy, P.dimx
+        inner_nos = iter(P.inner_nos)                  # ichki qoldiqlar raqamlari — `build` yoyish tartibida
         if v2:
             pa = dict(l=num(L), w=num(W), material=_attr(job.material_name), code=_attr(sheet_code(job, P)),
                       thickness=num(job.thickness), saw=num(kerf), num=str(P.copies))
             if job.material_code:
                 pa["mcode"] = _attr(job.material_code)
+            if mx is not None:
+                mx.panel(job, P, pa)
             out.append(_tag(f"panel{pi}", pa, False))
         else:
             attrs = f'l="{num(L)}" w="{num(W)}" material="{_attr(job.material_name)}"'
@@ -91,7 +155,8 @@ def xml_text(job: SawJob, v2: bool = False) -> str:
                         nd["ch"] = build(c.kids, lvl + 1)
                         if v2 and c.rest is not None:              # polosa oxiridagi деловой qoldiq
                             code = f"O{len(rests) + 1}"
-                            nd["ch"].append(dict(cut=c.rest[0], type="3", code=code, id=newid(), ch=[]))
+                            nd["ch"].append(dict(cut=c.rest[0], type="3", code=code, id=newid(), ch=[],
+                                                 rno=next(inner_nos, 0)))
                             rests.append((code, c.rest[1], c.rest[2]))
                     else:
                         nd["code"] = str(c.uid)
@@ -103,7 +168,7 @@ def xml_text(job: SawJob, v2: bool = False) -> str:
         if P.rest is not None:
             raw = P.rest_raw(kerf)
             code = f"O{len(rests) + 1}"
-            strips.append(dict(cut=raw, type="3", code=code, id=newid(), ch=[]))
+            strips.append(dict(cut=raw, type="3", code=code, id=newid(), ch=[], rno=P.rest.number))
             # qoldiq o'lchami list koordinatasida, torsovkasiz: 1-daraja o'qi bo'ylab `raw`, ko'ndalang — butun list
             rests.append((code, raw, W) if P.axis == "x" else (code, W, raw))
         root = dict(l=L, w=W, x=0.0, y=0.0, layer=1, id=0, ch=strips, trim=P.off1)
@@ -138,8 +203,12 @@ def xml_text(job: SawJob, v2: bool = False) -> str:
                         pa["print_code"] = str(pno.get(int(c["code"]), c["code"])) if c["code"].isdigit() else c["code"]
                         if c["code"].isdigit() and int(c["code"]) in grain_uid:
                             pa["texture"] = "1"
+                        if mx is not None and c["code"].isdigit():
+                            mx.part(int(c["code"]), pa)
                     elif c["type"] == "3":
                         pa["print_code"] = c["code"]
+                        if mx is not None:
+                            mx.rest(job, P, c.get("rno", 0), pa)
                     out.append(_tag("part", pa, True))
                 if n["ch"]:
                     out.append(f"</no.{nodeno}>")

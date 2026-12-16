@@ -77,6 +77,9 @@ class GPat:
     off2: float                  # 2-daraja boshidagi siljish
     kids: list[GN]
     rest: Optional[GRest] = None
+    # ichki qoldiqlar (`GN.rest`) raqamlari (Д№) — daraxtni yoyish tartibida (bolalar, keyin otaning qoldig'i; takrorlar
+    # ham alohida). `GN.sig()` ga kirmaydi: raqami farqli, lekin bir xil polosalar avvalgidek bitta yozuvga birlashadi
+    inner_nos: list[int] = field(default_factory=list)
     dropped: int = 0             # surilgan joylar soni: o'rtadagi chiqindi yoki bo'lak boshidagi siljish (format
     #                              ularni ifodalamaydi — bo'laklar oldinga suriladi)
 
@@ -157,7 +160,8 @@ def pattern(job: SawJob, m: SawMap) -> Optional[GPat]:
                 lead = max(0.0, _start(c.children[0], o) - _start(c, o)) if level >= 2 else 0.0
                 g = GN(size, kids=merge(conv(c, o, size, level + 1, g_rest := [])), lead=lead)
                 if g_rest:
-                    g.rest = g_rest[0]
+                    g.rest = g_rest[0][:3]
+                    pat.inner_nos.append(g_rest[0][3])
                 out.append(g)
             else:
                 seen_waste = True
@@ -165,7 +169,7 @@ def pattern(job: SawJob, m: SawMap) -> Optional[GPat]:
                 if r is not None and level == 1:
                     rests.append(r)
                 elif r is not None and inner is not None and c.kind == "W" and c.rem:
-                    inner.append((size, r.l, r.w))
+                    inner.append((size, r.l, r.w, r.rem))
         return out
 
     pat.kids = merge(conv(root, axis, pat.dimx, 1))
