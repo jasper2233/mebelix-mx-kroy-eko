@@ -97,6 +97,23 @@ class _Mx:
         # nusxalarning bir qismi omborga, bir qismi mijozga — aniq emas, yozilmaydi
 
 
+class KdtSigmaydi(ValueError):
+    """Polosaga tekislash + bo'laklar + propillar sig'maydi — fayl stanokka chiqmasligi kerak."""
+
+
+def _sigadi(root: dict, kerf: float, pi: int) -> None:
+    """Har tugun uchun stanok sharti: trim + Σcut + kerf·(n−1) <= l. Buzilsa — eksport to'xtaydi (detal kalta chiqmasin)."""
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        if n["ch"]:
+            kerak = n["trim"] + sum(k["cut"] for k in n["ch"]) + kerf * (len(n["ch"]) - 1)
+            if kerak > n["l"] + 0.01:
+                raise KdtSigmaydi(f"KDT XML: list {pi}, {n['layer']}-daraja polosa l={num(n['l'])} — kerak {num(kerak)} mm "
+                                  f"(tekislash {num(n['trim'])}); oxirgi bo'lak {num(kerak - n['l'])} mm kalta chiqardi")
+            stack.extend(n["ch"])
+
+
 def xml_text(job: SawJob, v2: bool = False) -> str:
     """KDT XML. v1 — 2021 yilgi onlayn namuna (ko'p qatorli, `print_code` siz). v2 — korxonada stanokda hozir ishlayotgan
     fayllar (2026-10-26, `post/` — 10 buyurtma): bitta qator, atributlar alifbo tartibida, detal va qoldiqda `print_code`
@@ -184,12 +201,20 @@ def xml_text(job: SawJob, v2: bool = False) -> str:
                 c.update(l=node["w"], w=c["cut"], x=cx, y=cy, layer=layer + 1)
                 # 2-qatlam: torsovka + propil; chuqurroq: v1 — bo'lak boshidagi haqiqiy siljish (namunalarda 2.5, bizda 0),
                 # v2 — real fayllardagidek har konteynerda 1-daraja siljishining yarmi
-                deep = P.off1 / 2 if v2 else c.get("lead", 0.0)
+                # v2 da ham tekislash polosada BOR joydan oshmaydi: stanok avval `trim` ni kesadi, keyin bo'laklarni —
+                # joy yetmasa oxirgi bo'lak shuncha kalta chiqardi (2026-12-16, 1308 Diyor: 568 → 565.35). 3-darajadan
+                # chuqur polosa cheti 2-darajada allaqachon toza kesilgan, joy bo'lmasa tekislash 0.
+                if v2 and c["ch"]:
+                    bor = c["l"] - sum(k["cut"] for k in c["ch"]) - kerf * (len(c["ch"]) - 1)
+                    deep = max(0.0, min(P.off1 / 2, round(bor, 2)))
+                else:
+                    deep = c.get("lead", 0.0)
                 c["trim"] = (P.off2 if layer + 1 == 2 else deep) if c["ch"] else 0.0
                 place(c)
                 pos += c["cut"] + kerf
 
         place(root)
+        _sigadi(root, kerf, pi)
         stack = [root]
         while stack:                                   # stek tartibi: har tugundan keyin uning oxirgi farzandi
             n = stack.pop()

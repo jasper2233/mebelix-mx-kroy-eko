@@ -70,7 +70,7 @@ export interface CSCutParams {
   complex_strips: boolean;
   max_rotations: number; pack_height: number; multiplicity: number; fill_packet: number; quality: Quality;
   max_part_types_per_map: number; prefer_big_pack: boolean; strip_sort: StripSortV; in_strip_sort: StripSortV;
-  min_strip_width: number; max_strip_width: number; max_strip_length: number; min_trim_cut: number;
+  min_strip_width: number; max_strip_width: number; max_strip_length: number; min_trim_cut: number; deep_trim?: boolean;
   merge_parts: boolean; save_drawings: boolean; machining_allowance: number;
   /** «Использовать остатки со склада» — kroydan keyin bazadan mos qoldiq qidiriladi */
   use_warehouse?: boolean;

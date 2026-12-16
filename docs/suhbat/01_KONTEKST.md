@@ -104,6 +104,19 @@
   haqiqiy (tozalangan) o'lcham (`clean_edges`, qayta ishlatishda torsovkasiz); qoldiq faqat aynan material kodi bo'yicha.
   Testlar `test_remnant_assign.py`, e2e `remnant_assign.spec.ts`, `picker_checkbox.spec.ts` (jadval tanlash katagi tuzatildi).
 
+## Holat (2026-12-16 — KDT pilniy markaz: 3–4-darajali polosada detal 2–3 mm kalta chiqardi)
+- Stanokdan (flesh `MX_KROY_TRIM_XATO_2026-12-16`): KDT 3+ darajali (ichida yana kesiladigan) polosani avval
+  (torsovka + propil) / 2 ga tekislaydi (`trim` 2.5 / 2.65 / 2.75). MX kroyi bunday polosani oxirigacha to'liq to'ldirardi →
+  oxirgi detal shuncha kalta (1308 Diyor: 80 + 568 + 568 = 1224.6, ikkinchi 568 → 565.35). 7 zakaz, 10 kunda. Fayllarni GibLab
+  «KDT-PreSize» postprotsessori yozgan (kroy MX dan) — shuning uchun tuzatish optimizatorda.
+- `CSCutParams.deep_trim` (standart ✓, CS «Параметры» → «Торцовка полос 3-го уровня и глубже»): `optimizer.deep_trim` = r;
+  `_make_child` chuqur konteynerda bo'laklarni r dan boshlaydi (`cfg.deep`, `deep_from`; polosa hovuzida 1), boshqa qidiruv
+  yo'llari `_strips_ok` → `_deep_ok` bilan rad etiladi. GibLab real fayllarida ham chuqur polosada joy qoldirilgan (531 / 532).
+  KDT yozuvchi (`saw_kdt_xml`): trim = min(off1 / 2, bor joy) + `KdtSigmaydi` (shart buzilsa fayl chiqmaydi).
+- Natija: flesh 7 zakaz qayta kesildi — kalta polosa 9 → 0, listlar teng. Korpus: kalta polosa 253 (125 kroy) → 0, listlar
+  1186 → 1193 (5 kroyda +1 — narxi; foydalanuvchi standart yoqiq qoldirdi), xato 0. Zich aniq joylashuv testlari
+  `deep_trim=False` bilan; yangi test `test_cs_deep_trim.py`; korpus `compare.py` «chuqur polosa» qatorini chiqaradi.
+
 ## Holat (2026-11-30 — figurali chek: Bazis → GibLab / MX → MES to'liq zanjir)
 - Shikoyat: yangi skript bilan chiqarilgan fayldan chek kelishilganidek chiqmadi. Sabablar: (1) MES `.project` yuklaganda figurani
   umuman hisoblamasdi (faqat MX paketi) → MES `services/giblab/figura.py` (geometriya MX `figure.py` / `xnc.py` dan aynan; birini

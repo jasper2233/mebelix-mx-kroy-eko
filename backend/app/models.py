@@ -336,6 +336,10 @@ class CSCutParams(Base):
     max_strip_width: float = Field(0, ge=0, le=20000)
     max_strip_length: float = Field(10000, ge=0, le=100000)
     min_trim_cut: float = Field(5, ge=0, le=500)         # Минимальная обрезка
+    # «Торцовка на 3-м уровне и глубже» (2026-12-16, KDT stanogi): pilniy markaz 3–4-darajali (ichida yana kesiladigan)
+    # polosani avval (torsovka + propil) / 2 ga tekislaydi. Polosa oxirigacha to'liq to'ldirilsa oxirgi detal shuncha
+    # kalta chiqadi (1308 Diyor: 568 → 565.35). Yoqiq bo'lsa chuqur polosada shuncha (va kamida min. obrezka) joy qoladi.
+    deep_trim: bool = True
     merge_parts: bool = False
     save_drawings: bool = False                          # Сохранение чертежа карт кроя (GibLab standarti — o'chiq)
     machining_allowance: float = Field(0, ge=0, le=500)  # Припуск на обработку заготовки

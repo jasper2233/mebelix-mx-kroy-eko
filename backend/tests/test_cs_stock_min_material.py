@@ -38,7 +38,7 @@ def test_remnant_still_first_when_it_saves_a_sheet():
 
 def _material(st):
     items = [mod.Item(f"p{u}", u, l, w, True) for u, l, w, n in P for _ in range(n)]
-    cut = CSCutParams(kerf=3, trim_length=2, trim_width=2, max_rotations=6)
+    cut = CSCutParams(kerf=3, trim_length=2, trim_width=2, max_rotations=6, deep_trim=False)  # deep_trim=False: zich aniq joylashuv sinovi
     res = mod.optimize(items, st, cut, CSMaterialParams(remnant_min_side1=1000, remnant_min_side2=500, remnant_min_area=0.5))
     assert not validate(res, items, st, cut) and not res.unplaced
     return round(sum(m.sheet_length * m.sheet_width * m.copies for m in res.maps) / 1e6, 3), sorted(m.sheet_id for m in res.maps)

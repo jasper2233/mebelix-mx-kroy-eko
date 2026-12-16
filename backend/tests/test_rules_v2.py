@@ -468,7 +468,7 @@ LIMITED_3SHEETS = [
 def test_limited_stock_fits_all_parts():
     items = [Item(f"p{i}_{k}", i, L, W, not g) for i, (L, W, q, g) in enumerate(LIMITED_3SHEETS) for k in range(q)]
     st = [StockSheet(id="a", length=580, width=1830, qty=1), StockSheet(id="b", length=2750, width=1830, qty=2)]
-    cut = CSCutParams(kerf=3, trim_length=2, trim_width=2, max_rotations=6, quality="normal")
+    cut = CSCutParams(kerf=3, trim_length=2, trim_width=2, max_rotations=6, quality="normal", deep_trim=False)  # deep_trim=False: zich aniq joylashuv sinovi (KDT tekislash qoidasi — test_cs_deep_trim.py)
     res = optimize(items, st, cut, CSMaterialParams())
     assert not validate(res, items, st, cut)
     assert res.unplaced == [] and res.total_sheets == 3

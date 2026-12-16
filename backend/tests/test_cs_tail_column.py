@@ -11,7 +11,7 @@ PARTS = [("sokl", 100, 1150, 3), ("fasad", 717, 337, 8), ("fasad2", 237, 604, 3)
 def test_long_thin_parts_go_to_far_edge_column():
     items = [Item(pid, n + 1, l, w, True) for n, (pid, l, w, q) in enumerate(PARTS) for _k in range(q)]
     cut = CSCutParams(kerf=3, trim_length=2, trim_width=2, use_grain=False, max_rotations=6, complex_strips=True,
-                      min_trim_cut=5, quality="normal")
+                      min_trim_cut=5, quality="normal", deep_trim=False)  # deep_trim=False: zich aniq joylashuv sinovi (KDT tekislash qoidasi — test_cs_deep_trim.py)
     stock = [StockSheet(id="L", length=2440, width=1220, qty=10000)]
     r = optimize(items, stock, cut, CSMaterialParams(thickness=16))
     assert not r.unplaced and len(r.maps) == 1

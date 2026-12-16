@@ -156,6 +156,8 @@ P = {
  "min_strip": ("Минимальная ширина полосы", "Polosa min. eni"), "max_strip": ("Максимальная ширина полосы", "Polosa maks. eni"),
  "max_strip_len": ("Максимальная длина полосы", "Polosa maks. uzunligi"), "min_trim": ("Минимальная обрезка", "Minimal qirqim"),
  "min_trim_hint": ("Остаток между деталью и резом меньше этого значения недопустим (кроме края листа)", "Detal va kesim orasidagi bundan kichik qoldiq taqiqlanadi"),
+ "deep_trim": ("Торцовка полос 3-го уровня и глубже", "3-daraja va chuqurroq polosalarni tekislash"),
+ "deep_trim_hint": ("Пильный центр (KDT) сначала торцует такую полосу на (торцовка + пропил) / 2 — в полосе оставляется место, иначе последняя деталь выйдет короче", "Pilniy markaz (KDT) bunday polosani avval (torsovka + propil) / 2 ga tekislaydi — polosada joy qoldiriladi, aks holda oxirgi detal kalta chiqadi"),
  "merge": ("Объединение деталей", "Detallarni birlashtirish"), "save_draw": ("Сохранение чертежа карт кроя", "Kroy kartalari chizmasini saqlash"),
  "allowance": ("Припуск на обработку заготовки", "Zagotovka ishlov pripuski"),
 }

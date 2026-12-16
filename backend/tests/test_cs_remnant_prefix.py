@@ -17,7 +17,8 @@ def test_remnant_plus_fewer_full_sheets():
     items = [Item(f"p{i}", i + 1, l, w, not g) for i, (l, w, q, g) in enumerate(PARTS) for _k in range(q)]
     assert len(items) == 80
     cut = CSCutParams(kerf=3, trim_length=2, trim_width=2, use_grain=True, max_rotations=4, multiplicity=2,
-                      fill_packet=90, prefer_big_pack=True, quality="normal", strip_sort=3, in_strip_sort=3, min_trim_cut=5)
+                      fill_packet=90, prefer_big_pack=True, quality="normal", strip_sort=3, in_strip_sort=3, min_trim_cut=5,
+                      deep_trim=False)  # deep_trim=False: zich aniq joylashuv sinovi (KDT tekislash qoidasi — test_cs_deep_trim.py)
     mat = CSMaterialParams(thickness=16, remnant_min_side1=1000, remnant_min_side2=500, remnant_min_area=0.5)
     stock = [StockSheet(id="R", length=750, width=1830, qty=1), StockSheet(id="L", length=2750, width=1830, qty=10000)]
     r = optimize(items, stock, cut, mat)
